@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escape Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            touch-action: none; /* Prevents pull-to-refresh, etc., on mobile */
+        }
+        .squid-pink { color: #e80aa1; }
+        .squid-teal { color: #05d5b4; }
+        .squid-bg-pink { background-color: #e80aa1; }
+        .squid-bg-teal { background-color: #05d5b4; }
+        .squid-border-pink { border-color: #e80aa1; }
+        .squid-border-teal { border-color: #05d5b4; }
+
+        .game-container {
+            width: 100%;
+            max-width: 500px;
+            height: 600px;
+            background-color: #111;
+            border: 2px solid #333;
+        }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .modal-content {
+            background: #222;
+            padding: 2rem;
+            border-radius: 1rem;
+            text-align: center;
+            border: 2px solid #e80aa1;
+            box-shadow: 0 0 20px #e80aa1;
+        }
+
+        .hidden { display: none; }
+
+        /* Stage 1: Red Light, Green Light */
+        #trafficLight {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            transition: background-color 0.1s ease-in-out;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.2);
+        }
+        .keypad-btn {
+            width: 60px;
+            height: 60px;
+            background-color: #2a2a2a;
+            border: 2px solid #444;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        .keypad-btn:active {
+            transform: scale(0.95);
+            background-color: #e80aa1;
+        }
+
+        /* Stage 2: Honeycomb */
+        #honeycombCanvas {
+            cursor: crosshair;
+            border: 4px dashed #4a4a4a;
+            border-radius: 1rem;
+        }
+        
+        /* Stage 3: Glass Bridge */
+        .glass-panel {
+            width: 100px;
+            height: 100px;
+            background-color: rgba(5, 213, 180, 0.1);
+            border: 2px solid #05d5b4;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .glass-panel:hover {
+            background-color: rgba(5, 213, 180, 0.3);
+        }
+        .glass-panel.safe {
+            /* Subtle hint */
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+         .glass-panel.cracked {
+            background-image: url("data:image/svg+xml,%3Csvg width='100' height='100' xmlns='http://www.w3.org/2000/svg'%3E%3Cg stroke='%23e80aa1' stroke-width='2'%3E%3Cpath d='M0 50 L100 50'/%3E%3Cpath d='M50 0 L50 100'/%3E%3Cpath d='M10 10 L40 40'/%3E%3Cpath d='M90 10 L60 40'/%3E%3Cpath d='M10 90 L40 60'/%3E%3Cpath d='M90 90 L60 60'/%3E%3C/g%3E%3C/svg%3E");
+            background-size: cover;
+            background-color: rgba(232, 10, 161, 0.4);
+            cursor: not-allowed;
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body class="bg-black text-white flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-lg mb-4">
+        <div class="flex justify-between items-center bg-[#1a1a1a] p-3 rounded-lg border-2 border-[#333]">
+            <h1 class="text-xl md:text-2xl font-extrabold squid-pink tracking-wider">E S C A P E</h1>
+            <div class="text-center">
+                <div id="stageDisplay" class="text-lg font-bold squid-teal">STAGE 1</div>
+                <div id="timer" class="text-2xl md:text-3xl font-mono font-bold">05:00</div>
+            </div>
+            <h1 class="text-xl md:text-2xl font-extrabold squid-pink tracking-wider">G A M E</h1>
+        </div>
+    </div>
+
+    <div class="game-container flex flex-col items-center justify-center p-6 rounded-2xl shadow-lg" id="gameArea">
+        <!-- Game stages will be injected here -->
+    </div>
+
+    <!-- Modal for intros, game over, and victory -->
+    <div id="modal" class="modal-overlay">
+        <div class="modal-content w-11/12 max-w-md">
+            <h2 id="modalTitle" class="text-3xl font-bold squid-pink mb-4">Welcome, Player.</h2>
+            <p id="modalMessage" class="text-lg mb-6">You have 5 minutes to escape three deadly games. Fail, and you will be eliminated. Press Start when you are ready.</p>
+            <button id="modalButton" class="squid-bg-teal text-black font-bold py-3 px-8 rounded-lg text-xl hover:scale-105 transition-transform">START</button>
+        </div>
+    </div>
+
+
+    <script>
+    const gameArea = document.getElementById('gameArea');
+    const stageDisplay = document.getElementById('stageDisplay');
+    const timerDisplay = document.getElementById('timer');
+    const modal = document.getElementById('modal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalMessage = document.getElementById('modalMessage');
+    const modalButton = document.getElementById('modalButton');
+
+    // Game State
+    let gameState = {
+        currentStage: 0,
+        timer: 300,
+        timerInterval: null,
+        gameActive: false,
+    };
+
+    // --- GAME CONTROL ---
+    function startGame() {
+        gameState.timer = 300;
+        gameState.currentStage = 1;
+        gameState.gameActive = true;
+        updateTimerDisplay();
+        gameState.timerInterval = setInterval(gameTick, 1000);
+        loadStage(1);
+        modal.classList.add('hidden');
+    }
+
+    function gameTick() {
+        if (!gameState.gameActive) return;
+        gameState.timer--;
+        updateTimerDisplay();
+        if (gameState.timer <= 0) {
+            gameOver("Time's up. Eliminated.");
+        }
+    }
+
+    function updateTimerDisplay() {
+        const minutes = Math.floor(gameState.timer / 60).toString().padStart(2, '0');
+        const seconds = (gameState.timer % 60).toString().padStart(2, '0');
+        timerDisplay.textContent = `${minutes}:${seconds}`;
+        if (gameState.timer <= 30) {
+            timerDisplay.classList.add('squid-pink');
+        } else {
+            timerDisplay.classList.remove('squid-pink');
+        }
+    }
+
+    function loadStage(stage) {
+        gameArea.innerHTML = '';
+        stageDisplay.textContent = `STAGE ${stage}`;
+        gameState.currentStage = stage;
+
+        switch (stage) {
+            case 1:
+                initStage1();
+                break;
+            case 2:
+                initStage2();
+                break;
+            case 3:
+                initStage3();
+                break;
+        }
+    }
+    
+    function advanceToNextStage() {
+        const nextStage = gameState.currentStage + 1;
+        if (nextStage > 3) {
+            gameWon();
+        } else {
+            loadStage(nextStage);
+        }
+    }
+
+    function gameOver(message) {
+        clearInterval(gameState.timerInterval);
+        gameState.gameActive = false;
+        modalTitle.textContent = "ELIMINATED";
+        modalMessage.textContent = message;
+        modalButton.textContent = "TRY AGAIN";
+        modal.classList.remove('hidden');
+        modalButton.onclick = () => window.location.reload();
+    }
+    
+    function gameWon() {
+        clearInterval(gameState.timerInterval);
+        gameState.gameActive = false;
+        modalTitle.textContent = "CONGRATULATIONS";
+        modalMessage.textContent = `You have escaped with ${timerDisplay.textContent} remaining.`;
+        modalButton.textContent = "PLAY AGAIN";
+        modal.classList.remove('hidden');
+        modalButton.onclick = () => window.location.reload();
+    }
+
+    modalButton.addEventListener('click', startGame);
+
+    // --- STAGE 1: RED LIGHT, GREEN LIGHT ---
+    let stage1State;
+
+    function initStage1() {
+        gameArea.innerHTML = `
+            <h3 class="text-xl font-bold squid-teal mb-4 text-center">Press on GREEN to get the code.</h3>
+            <div id="trafficLight" class="bg-red-500 mb-4"></div>
+            <div id="codeDisplay" class="bg-black text-white w-48 h-16 flex items-center justify-center text-4xl font-mono tracking-widest rounded-lg border-2 border-gray-600 mb-4">----</div>
+            <div class="grid grid-cols-3 gap-2">
+                ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'GO'].map(val => `<button class="keypad-btn rounded-lg text-2xl font-bold" data-value="${val}">${val}</button>`).join('')}
+            </div>
+        `;
+        stage1State = {
+            isGreen: false,
+            sequence: [4, 8, 1, 5],
+            revealed: [],
+            timeout: null,
+        };
+        document.querySelector('#trafficLight').addEventListener('click', handleTrafficLightClick);
+        document.querySelectorAll('.keypad-btn').forEach(btn => btn.addEventListener('click', handleKeypadClick));
+        runLightSequence();
+    }
+    
+    function runLightSequence() {
+        if(gameState.currentStage !== 1) return;
+        const light = document.getElementById('trafficLight');
+        const delay = Math.random() * 2000 + 1000; // 1-3 seconds red
+        stage1State.isGreen = false;
+        light.style.backgroundColor = '#ef4444'; // red-500
+        
+        stage1State.timeout = setTimeout(() => {
+            if(gameState.currentStage !== 1) return;
+            stage1State.isGreen = true;
+            light.style.backgroundColor = '#22c55e'; // green-500
+            stage1State.timeout = setTimeout(runLightSequence, 700); // 0.7 seconds green
+        }, delay);
+    }
+
+    function handleTrafficLightClick() {
+        if (!gameState.gameActive) return;
+        if (stage1State.isGreen) {
+            if (stage1State.revealed.length < stage1State.sequence.length) {
+                stage1State.revealed.push(stage1State.sequence[stage1State.revealed.length]);
+                updateCodeDisplay(stage1State.revealed.join('') + '----'.slice(stage1State.revealed.length));
+            }
+        } else {
+            // Penalty for clicking on red
+            stage1State.revealed = [];
+            updateCodeDisplay('----');
+        }
+    }
+
+    function updateCodeDisplay(text) {
+        document.getElementById('codeDisplay').textContent = text;
+    }
+    
+    function handleKeypadClick(e) {
+        const value = e.target.dataset.value;
+        let currentCode = document.getElementById('codeDisplay').textContent;
+        
+        if (value === 'GO') {
+            if (currentCode === stage1State.sequence.join('')) {
+                 clearTimeout(stage1State.timeout);
+                 advanceToNextStage();
+            } else {
+                gameOver("Wrong code. Eliminated.");
+            }
+        } else if (value === 'C') {
+             updateCodeDisplay(stage1State.revealed.join('') + '----'.slice(stage1State.revealed.length));
+        } else {
+            if (currentCode.includes('-')) {
+                updateCodeDisplay(currentCode.replace('-', value));
+            }
+        }
+    }
+
+    // --- STAGE 2: HONEYCOMB ---
+    let stage2State;
+
+    function initStage2() {
+        gameArea.innerHTML = `
+            <h3 class="text-xl font-bold squid-teal mb-4 text-center">Carefully trace the shape.</h3>
+            <canvas id="honeycombCanvas" width="300" height="300"></canvas>
+            <p class="text-sm text-gray-400 mt-2">Don't break the honeycomb!</p>
+        `;
+        const canvas = document.getElementById('honeycombCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Shape: Triangle
+        const shapePoints = [
+            { x: 150, y: 50 },
+            { x: 250, y: 250 },
+            { x: 50, y: 250 },
+        ];
+        
+        stage2State = {
+            canvas, ctx, shapePoints,
+            isDrawing: false,
+            tolerance: 15, // pixels
+            pathProgress: new Array(shapePoints.length + 1).fill(false),
+            lastPoint: null,
+        };
+        
+        drawHoneycombShape();
+
+        canvas.addEventListener('mousedown', startCarving);
+        canvas.addEventListener('mouseup', stopCarving);
+        canvas.addEventListener('mouseleave', stopCarving);
+        canvas.addEventListener('mousemove', carve);
+        
+        // Touch events
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); startCarving(e.touches[0]); });
+        canvas.addEventListener('touchend', (e) => { e.preventDefault(); stopCarving(); });
+        canvas.addEventListener('touchcancel', (e) => { e.preventDefault(); stopCarving(); });
+        canvas.addEventListener('touchmove', (e) => { e.preventDefault(); carve(e.touches[0]); });
+    }
+    
+    function drawHoneycombShape() {
+        const { ctx, shapePoints } = stage2State;
+        ctx.strokeStyle = '#facc15'; // amber-400
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(shapePoints[0].x, shapePoints[0].y);
+        for(let i = 1; i < shapePoints.length; i++) {
+            ctx.lineTo(shapePoints[i].x, shapePoints[i].y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+    }
+
+    function startCarving(e) {
+        stage2State.isDrawing = true;
+        stage2State.lastPoint = getMousePos(e);
+    }
+
+    function stopCarving() {
+        stage2State.isDrawing = false;
+        stage2State.lastPoint = null;
+    }
+
+    function carve(e) {
+        if (!stage2State.isDrawing || !gameState.gameActive) return;
+
+        const pos = getMousePos(e);
+        const { ctx, tolerance, shapePoints } = stage2State;
+
+        // Check distance to any line segment
+        let onLine = false;
+        for (let i = 0; i < shapePoints.length; i++) {
+            const p1 = shapePoints[i];
+            const p2 = shapePoints[(i + 1) % shapePoints.length];
+            const dist = distToSegment(pos, p1, p2);
+            if (dist < tolerance) {
+                onLine = true;
+                stage2State.pathProgress[i] = true;
+                break;
+            }
+        }
+        
+        if (onLine) {
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(stage2State.lastPoint.x, stage2State.lastPoint.y);
+            ctx.lineTo(pos.x, pos.y);
+            ctx.stroke();
+            stage2State.lastPoint = pos;
+            
+            // Check for win
+            if (stage2State.pathProgress.every(p => p === true)) {
+                setTimeout(advanceToNextStage, 500);
+            }
+        } else {
+            gameOver("You broke the honeycomb. Eliminated.");
+        }
+    }
+    
+    function getMousePos(evt) {
+        const rect = stage2State.canvas.getBoundingClientRect();
+        return {
+            x: evt.clientX - rect.left,
+            y: evt.clientY - rect.top
+        };
+    }
+    // Math helpers for distance calculation
+    function dist2(v, w) { return (v.x - w.x)**2 + (v.y - w.y)**2 }
+    function distToSegment(p, v, w) {
+      const l2 = dist2(v, w);
+      if (l2 === 0) return Math.sqrt(dist2(p, v));
+      let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+      t = Math.max(0, Math.min(1, t));
+      return Math.sqrt(dist2(p, { x: v.x + t * (w.x - v.x), y: v.y + t * (w.y - v.y) }));
+    }
+
+    // --- STAGE 3: GLASS BRIDGE ---
+    let stage3State;
+
+    function initStage3() {
+        const rows = 5;
+        gameArea.innerHTML = `
+            <h3 class="text-xl font-bold squid-teal mb-4 text-center">Choose the correct path.</h3>
+            <div id="bridge" class="flex flex-col-reverse gap-2">
+            ${Array(rows).fill(0).map((_, i) => `
+                <div class="flex justify-center gap-4" data-row="${i}">
+                    <div class="glass-panel rounded-lg" data-side="left"></div>
+                    <div class="glass-panel rounded-lg" data-side="right"></div>
+                </div>
+            `).join('')}
+            </div>
+        `;
+
+        const path = Array(rows).fill(0).map(() => Math.random() < 0.5 ? 'left' : 'right');
+        stage3State = {
+            path: path,
+            currentRow: 0
+        };
+
+        // Add subtle clue to safe panels
+        path.forEach((side, i) => {
+            document.querySelector(`#bridge .flex[data-row="${i}"] .glass-panel[data-side="${side}"]`).classList.add('safe');
+        });
+        
+        document.querySelectorAll('.glass-panel').forEach(panel => panel.addEventListener('click', handleGlassClick));
+    }
+    
+    function handleGlassClick(e) {
+        if (!gameState.gameActive) return;
+        const panel = e.target;
+        const row = parseInt(panel.parentElement.dataset.row);
+        const side = panel.dataset.side;
+
+        if (row !== stage3State.currentRow) return;
+
+        if (side === stage3State.path[row]) {
+            // Safe
+            panel.style.backgroundColor = 'rgba(255, 255, 255, 0.8)';
+            panel.style.borderColor = '#FFFFFF';
+            stage3State.currentRow++;
+            if (stage3State.currentRow >= stage3State.path.length) {
+                setTimeout(gameWon, 500);
+            }
+        } else {
+            // Unsafe
+            panel.classList.add('cracked');
+            setTimeout(() => gameOver("You fell through the glass. Eliminated."), 500);
+        }
+    }
+
+    </script>
+</body>
+</html>
